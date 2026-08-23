@@ -13,22 +13,28 @@ def _nth_sunday(year, month, n):
     return first_sunday + timedelta(weeks=n - 1)
 
 
-def pacific_today():
-    # The serverless runner's system clock is UTC, not the device's Pacific
-    # time zone — using date.today() directly flips the calendar to
-    # "tomorrow" as soon as it's midnight UTC (~5pm Pacific), hours before
-    # local midnight. DST rules for US/Canada are fixed by law (second
-    # Sunday of March 2am -> first Sunday of November 2am local), so this
-    # computes the offset directly instead of depending on zoneinfo/tzdata
-    # being present in the production sandbox.
-    utc_now = datetime.now(timezone.utc)
-    year = utc_now.year
+def _is_pacific_dst(dt_utc):
+    # DST rules for US/Canada are fixed by law (second Sunday of March 2am
+    # -> first Sunday of November 2am local), computed directly instead of
+    # depending on zoneinfo/tzdata being present in the production sandbox.
+    year = dt_utc.year
     dst_start_date = _nth_sunday(year, 3, 2)
     dst_end_date = _nth_sunday(year, 11, 1)
     dst_start = datetime(dst_start_date.year, dst_start_date.month, dst_start_date.day, 10, tzinfo=timezone.utc)
     dst_end = datetime(dst_end_date.year, dst_end_date.month, dst_end_date.day, 9, tzinfo=timezone.utc)
-    is_dst = dst_start <= utc_now < dst_end
-    return (utc_now + timedelta(hours=-7 if is_dst else -8)).date()
+    return dst_start <= dt_utc < dst_end
+
+
+def utc_to_pacific(dt_utc):
+    return dt_utc + timedelta(hours=-7 if _is_pacific_dst(dt_utc) else -8)
+
+
+def pacific_today():
+    # The serverless runner's system clock is UTC, not the device's Pacific
+    # time zone — using date.today() directly flips the calendar to
+    # "tomorrow" as soon as it's midnight UTC (~5pm Pacific), hours before
+    # local midnight.
+    return utc_to_pacific(datetime.now(timezone.utc)).date()
 
 
 # Text size in the item list is fixed (no shrink-to-fit), so instead the
@@ -211,10 +217,46 @@ def unescape_ics_text(value):
     )
 
 
-def parse_ics_date(value):
-    # DTSTART values look like "20260802" (all-day) or "20260802T130000Z"
-    # (timed) — we only care about the calendar date for a monthly grid.
-    return date(int(value[0:4]), int(value[4:6]), int(value[6:8]))
+def parse_ics_datetime(value):
+    # Returns (date, (hour, minute) or None for all-day, is_utc). Google
+    # exports timed events either as floating/TZID-local wall time (already
+    # matches the calendar owner's Pacific time — no conversion needed) or
+    # as UTC with a trailing "Z" (needs conversion via utc_to_pacific).
+    is_utc = value.endswith("Z")
+    core = value[:-1] if is_utc else value
+    d = date(int(core[0:4]), int(core[4:6]), int(core[6:8]))
+    if "T" not in core:
+        return d, None, False
+    time_part = core.split("T", 1)[1]
+    return d, (int(time_part[0:2]), int(time_part[2:4])), is_utc
+
+
+def pacific_datetime_parts(d, time_part, is_utc):
+    # Resolves a parsed ICS (date, time, is_utc) triple to the Pacific
+    # (date, hour, minute) actually shown on the device.
+    if time_part is None:
+        return d, None
+    if not is_utc:
+        return d, time_part
+    dt_utc = datetime(d.year, d.month, d.day, time_part[0], time_part[1], tzinfo=timezone.utc)
+    dt_pacific = utc_to_pacific(dt_utc)
+    return dt_pacific.date(), (dt_pacific.hour, dt_pacific.minute)
+
+
+def format_time_range(start, end):
+    start_hour, start_min = start
+    start_period = "am" if start_hour < 12 else "pm"
+    start_h12 = start_hour % 12 or 12
+    start_label = f"{start_h12}:{start_min:02d}"
+    if end is None:
+        return f"{start_label}{start_period}"
+    end_hour, end_min = end
+    end_period = "am" if end_hour < 12 else "pm"
+    end_h12 = end_hour % 12 or 12
+    end_label = f"{end_h12}:{end_min:02d}{end_period}"
+    if start_period == end_period:
+        return f"{start_label}-{end_label}"
+    return f"{start_label}{start_period}-{end_label}"
 
 
 def expand_rrule(start, freq, interval, window_end):
@@ -252,24 +294,32 @@ def parse_ics_events(ics_text, window_start, window_end):
     events = []
     lines = unfold_ics_lines(ics_text)
     in_event = False
-    dtstart = None
+    dtstart_raw = None
+    dtend_raw = None
     summary = None
     rrule = None
     for line in lines:
         if line.startswith("BEGIN:VEVENT"):
-            in_event, dtstart, summary, rrule = True, None, None, None
+            in_event, dtstart_raw, dtend_raw, summary, rrule = True, None, None, None, None
             continue
         if line.startswith("END:VEVENT"):
-            if dtstart:
+            if dtstart_raw:
                 title = unescape_ics_text(summary) if summary else "(untitled)"
+                start_date, start_time, start_is_utc = parse_ics_datetime(dtstart_raw)
+                dtstart, dtstart_time = pacific_datetime_parts(start_date, start_time, start_is_utc)
+                end_time = None
+                if dtend_raw:
+                    end_date, end_time_raw, end_is_utc = parse_ics_datetime(dtend_raw)
+                    _, end_time = pacific_datetime_parts(end_date, end_time_raw, end_is_utc)
+                label = format_time_range(dtstart_time, end_time) + " " + title if dtstart_time else title
                 if rrule:
                     freq = rrule.get("FREQ", "")
                     interval = int(rrule.get("INTERVAL", "1"))
                     for occ in expand_rrule(dtstart, freq, interval, window_end):
                         if window_start <= occ <= window_end:
-                            events.append({"date": occ.isoformat(), "name": title})
+                            events.append({"date": occ.isoformat(), "name": label})
                 elif window_start <= dtstart <= window_end:
-                    events.append({"date": dtstart.isoformat(), "name": title})
+                    events.append({"date": dtstart.isoformat(), "name": label})
             in_event = False
             continue
         if not in_event or ":" not in line:
@@ -277,7 +327,9 @@ def parse_ics_events(ics_text, window_start, window_end):
         key, _, value = line.partition(":")
         prop = key.split(";", 1)[0]
         if prop == "DTSTART":
-            dtstart = parse_ics_date(value)
+            dtstart_raw = value
+        elif prop == "DTEND":
+            dtend_raw = value
         elif prop == "SUMMARY":
             summary = value
         elif prop == "RRULE":

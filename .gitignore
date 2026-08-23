@@ -3,3 +3,6 @@ _build/
 
 # Python
 __pycache__/
+
+# local-testing fixtures
+tmp_fixture.ics
