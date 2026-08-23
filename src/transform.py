@@ -1,10 +1,35 @@
 import calendar
 import urllib.request
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 # Matches the region already configured on the community "Simple Calendar"
 # plugin this replaces, so behavior stays consistent.
 REGION = "CA-BC"
+
+
+def _nth_sunday(year, month, n):
+    d = date(year, month, 1)
+    first_sunday = d + timedelta(days=(6 - d.weekday()) % 7)
+    return first_sunday + timedelta(weeks=n - 1)
+
+
+def pacific_today():
+    # The serverless runner's system clock is UTC, not the device's Pacific
+    # time zone — using date.today() directly flips the calendar to
+    # "tomorrow" as soon as it's midnight UTC (~5pm Pacific), hours before
+    # local midnight. DST rules for US/Canada are fixed by law (second
+    # Sunday of March 2am -> first Sunday of November 2am local), so this
+    # computes the offset directly instead of depending on zoneinfo/tzdata
+    # being present in the production sandbox.
+    utc_now = datetime.now(timezone.utc)
+    year = utc_now.year
+    dst_start_date = _nth_sunday(year, 3, 2)
+    dst_end_date = _nth_sunday(year, 11, 1)
+    dst_start = datetime(dst_start_date.year, dst_start_date.month, dst_start_date.day, 10, tzinfo=timezone.utc)
+    dst_end = datetime(dst_end_date.year, dst_end_date.month, dst_end_date.day, 9, tzinfo=timezone.utc)
+    is_dst = dst_start <= utc_now < dst_end
+    return (utc_now + timedelta(hours=-7 if is_dst else -8)).date()
+
 
 # Text size in the item list is fixed (no shrink-to-fit), so instead the
 # rendered line count is capped to what actually fits in the list area.
@@ -138,7 +163,7 @@ def truncate_at_word(text, max_len=NAME_MAX_LEN):
 
 def build_weeks(year, month, items_by_date):
     cal = calendar.Calendar(firstweekday=0)  # Monday-first, matches the old view
-    today = date.today()
+    today = pacific_today()
     weeks = []
     for week in cal.monthdatescalendar(year, month):
         row = []
@@ -273,7 +298,7 @@ def fetch_ics_events(ics_url, window_start, window_end):
 
 
 def run(input):
-    today = date.today()
+    today = pacific_today()
     # trmnlp's local dev server wraps an array-root polling response as
     # {"data": [...]}; some production responses pass the raw array directly.
     raw_holidays = input["data"] if isinstance(input, dict) else input
