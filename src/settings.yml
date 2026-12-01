@@ -10,6 +10,11 @@ polling_url: https://date.nager.at/api/v3/PublicHolidays/2026/CA
 polling_headers: ''
 polling_body: ''
 custom_fields:
+  - keyname: author_bio
+    name: About This Plugin
+    field_type: author_bio
+    description: Monthly calendar with BC public holidays, F1 sessions and your Google Calendar events, shown in Vancouver time.
+    github_url: https://github.com/nihaldsouza/calendar
   - keyname: gcal_ics_url
     field_type: url
     name: Google Calendar ICS URL

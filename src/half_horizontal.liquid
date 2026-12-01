@@ -1,5 +1,5 @@
 <div class="layout layout--start gap--medium">
-  <div class="layout layout--col layout--start gap--small" style="width: 480px; flex-shrink: 0;">
+  <div class="flex flex--col flex--start flex--left gap--small" style="width: 480px; flex-shrink: 0;">
     <span class="label text--large">{{ month_short }} {{ year }}</span>
 
     <div class="grid grid--cols-7 gap--none">
@@ -26,7 +26,7 @@
     </div>
   </div>
 
-  <div class="layout layout--col layout--start layout--stretch-x grow basis--0 gap--xsmall">
+  <div class="flex flex--col flex--start flex--stretch-x grow basis--0 gap--xsmall">
     {% for h in upcoming_items %}
     <div class="grid grid--cols-1 gap--none">
       <span class="label label--inverted text--large" style="background-color: var(--gray-50)">{{ h.short_date }}</span>
