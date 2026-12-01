@@ -13,10 +13,18 @@ def _nth_sunday(year, month, n):
     return first_sunday + timedelta(weeks=n - 1)
 
 
+# BC dropped seasonal clock changes: clocks sprang forward for the last time
+# on 2026-03-08 and stay on year-round "Pacific Time" (UTC-7) from then on —
+# they did not fall back on 2026-11-01. Before that switch, the old US/Canada
+# DST rules (second Sunday of March 2am -> first Sunday of November 2am
+# local) apply. Computed directly instead of via zoneinfo, since the
+# production sandbox's tzdata may predate BC's change.
+BC_PERMANENT_PT_START_UTC = datetime(2026, 3, 8, 10, tzinfo=timezone.utc)
+
+
 def _is_pacific_dst(dt_utc):
-    # DST rules for US/Canada are fixed by law (second Sunday of March 2am
-    # -> first Sunday of November 2am local), computed directly instead of
-    # depending on zoneinfo/tzdata being present in the production sandbox.
+    if dt_utc >= BC_PERMANENT_PT_START_UTC:
+        return True
     year = dt_utc.year
     dst_start_date = _nth_sunday(year, 3, 2)
     dst_end_date = _nth_sunday(year, 11, 1)
@@ -51,68 +59,67 @@ MAX_LIST_LINES = 12
 
 
 # 2026 F1 qualifying, sprint qualifying, sprint, and race sessions (no
-# practice). Times converted from UTC to fixed Pacific Standard Time
-# (UTC-8, no DST adjustment) at conversion time — source:
-# f1calendar.com/timezone/Etc-UTC.
-F1_2026_EVENTS = [
-    ("2026-03-06", "9:00pm Australian Qualifying"),
-    ("2026-03-07", "8:00pm Australian Grand Prix"),
-    ("2026-03-12", "11:30pm Chinese Sprint Qualifying"),
-    ("2026-03-13", "7:00pm Chinese Sprint"),
-    ("2026-03-13", "11:00pm Chinese Qualifying"),
-    ("2026-03-14", "11:00pm Chinese Grand Prix"),
-    ("2026-03-27", "10:00pm Japanese Qualifying"),
-    ("2026-03-28", "10:00pm Japanese Grand Prix"),
-    ("2026-05-01", "1:30pm Miami Sprint Qualifying"),
-    ("2026-05-02", "9:00am Miami Sprint"),
-    ("2026-05-02", "1:00pm Miami Qualifying"),
-    ("2026-05-03", "10:00am Miami Grand Prix"),
-    ("2026-05-22", "1:30pm Canadian Sprint Qualifying"),
-    ("2026-05-23", "9:00am Canadian Sprint"),
-    ("2026-05-23", "1:00pm Canadian Qualifying"),
-    ("2026-05-24", "1:00pm Canadian Grand Prix"),
-    ("2026-06-06", "7:00am Monaco Qualifying"),
-    ("2026-06-07", "6:00am Monaco Grand Prix"),
-    ("2026-06-13", "7:00am Barcelona Qualifying"),
-    ("2026-06-14", "6:00am Barcelona Grand Prix"),
-    ("2026-06-27", "7:00am Austrian Qualifying"),
-    ("2026-06-28", "6:00am Austrian Grand Prix"),
-    ("2026-07-03", "8:30am British Sprint Qualifying"),
-    ("2026-07-04", "4:00am British Sprint"),
-    ("2026-07-04", "8:00am British Qualifying"),
-    ("2026-07-05", "7:00am British Grand Prix"),
-    ("2026-07-18", "7:00am Belgian Qualifying"),
-    ("2026-07-19", "6:00am Belgian Grand Prix"),
-    ("2026-07-25", "7:00am Hungarian Qualifying"),
-    ("2026-07-26", "6:00am Hungarian Grand Prix"),
-    ("2026-08-21", "7:30am Dutch Sprint Qualifying"),
-    ("2026-08-22", "3:00am Dutch Sprint"),
-    ("2026-08-22", "7:00am Dutch Qualifying"),
-    ("2026-08-23", "6:00am Dutch Grand Prix"),
-    ("2026-09-05", "7:00am Italian Qualifying"),
-    ("2026-09-06", "6:00am Italian Grand Prix"),
-    ("2026-09-12", "7:00am Spanish Qualifying"),
-    ("2026-09-13", "6:00am Spanish Grand Prix"),
-    ("2026-09-25", "5:00am Azerbaijan Qualifying"),
-    ("2026-09-26", "4:00am Azerbaijan Grand Prix"),
-    ("2026-10-03", "2:00am Bahrain Qualifying"),
-    ("2026-10-04", "12:00am Bahrain Grand Prix"),
-    ("2026-10-09", "5:30am Singapore Sprint Qualifying"),
-    ("2026-10-10", "2:00am Singapore Sprint"),
-    ("2026-10-10", "6:00am Singapore Qualifying"),
-    ("2026-10-11", "5:00am Singapore Grand Prix"),
-    ("2026-10-24", "2:00pm United States Qualifying"),
-    ("2026-10-25", "12:00pm United States Grand Prix"),
-    ("2026-10-31", "1:00pm Mexico City Qualifying"),
-    ("2026-11-01", "12:00pm Mexico City Grand Prix"),
-    ("2026-11-07", "10:00am Brazilian Qualifying"),
-    ("2026-11-08", "9:00am Brazilian Grand Prix"),
-    ("2026-11-20", "8:00pm Las Vegas Qualifying"),
-    ("2026-11-21", "8:00pm Las Vegas Grand Prix"),
-    ("2026-11-28", "10:00am Qatar Qualifying"),
-    ("2026-11-29", "8:00am Qatar Grand Prix"),
-    ("2026-12-05", "6:00am Abu Dhabi Qualifying"),
-    ("2026-12-06", "5:00am Abu Dhabi Grand Prix"),
+# practice), stored in UTC and converted to Vancouver time at render via
+# utc_to_pacific — source: f1calendar.com/timezone/Etc-UTC.
+F1_2026_SESSIONS_UTC = [
+    ("2026-03-07T05:00", "Australian Qualifying"),
+    ("2026-03-08T04:00", "Australian Grand Prix"),
+    ("2026-03-13T07:30", "Chinese Sprint Qualifying"),
+    ("2026-03-14T03:00", "Chinese Sprint"),
+    ("2026-03-14T07:00", "Chinese Qualifying"),
+    ("2026-03-15T07:00", "Chinese Grand Prix"),
+    ("2026-03-28T06:00", "Japanese Qualifying"),
+    ("2026-03-29T06:00", "Japanese Grand Prix"),
+    ("2026-05-01T21:30", "Miami Sprint Qualifying"),
+    ("2026-05-02T17:00", "Miami Sprint"),
+    ("2026-05-02T21:00", "Miami Qualifying"),
+    ("2026-05-03T18:00", "Miami Grand Prix"),
+    ("2026-05-22T21:30", "Canadian Sprint Qualifying"),
+    ("2026-05-23T17:00", "Canadian Sprint"),
+    ("2026-05-23T21:00", "Canadian Qualifying"),
+    ("2026-05-24T21:00", "Canadian Grand Prix"),
+    ("2026-06-06T15:00", "Monaco Qualifying"),
+    ("2026-06-07T14:00", "Monaco Grand Prix"),
+    ("2026-06-13T15:00", "Barcelona Qualifying"),
+    ("2026-06-14T14:00", "Barcelona Grand Prix"),
+    ("2026-06-27T15:00", "Austrian Qualifying"),
+    ("2026-06-28T14:00", "Austrian Grand Prix"),
+    ("2026-07-03T16:30", "British Sprint Qualifying"),
+    ("2026-07-04T12:00", "British Sprint"),
+    ("2026-07-04T16:00", "British Qualifying"),
+    ("2026-07-05T15:00", "British Grand Prix"),
+    ("2026-07-18T15:00", "Belgian Qualifying"),
+    ("2026-07-19T14:00", "Belgian Grand Prix"),
+    ("2026-07-25T15:00", "Hungarian Qualifying"),
+    ("2026-07-26T14:00", "Hungarian Grand Prix"),
+    ("2026-08-21T15:30", "Dutch Sprint Qualifying"),
+    ("2026-08-22T11:00", "Dutch Sprint"),
+    ("2026-08-22T15:00", "Dutch Qualifying"),
+    ("2026-08-23T14:00", "Dutch Grand Prix"),
+    ("2026-09-05T15:00", "Italian Qualifying"),
+    ("2026-09-06T14:00", "Italian Grand Prix"),
+    ("2026-09-12T15:00", "Spanish Qualifying"),
+    ("2026-09-13T14:00", "Spanish Grand Prix"),
+    ("2026-09-25T13:00", "Azerbaijan Qualifying"),
+    ("2026-09-26T12:00", "Azerbaijan Grand Prix"),
+    ("2026-10-03T10:00", "Bahrain Qualifying"),
+    ("2026-10-04T08:00", "Bahrain Grand Prix"),
+    ("2026-10-09T13:30", "Singapore Sprint Qualifying"),
+    ("2026-10-10T10:00", "Singapore Sprint"),
+    ("2026-10-10T14:00", "Singapore Qualifying"),
+    ("2026-10-11T13:00", "Singapore Grand Prix"),
+    ("2026-10-24T22:00", "United States Qualifying"),
+    ("2026-10-25T20:00", "United States Grand Prix"),
+    ("2026-10-31T21:00", "Mexico City Qualifying"),
+    ("2026-11-01T20:00", "Mexico City Grand Prix"),
+    ("2026-11-07T18:00", "Brazilian Qualifying"),
+    ("2026-11-08T17:00", "Brazilian Grand Prix"),
+    ("2026-11-21T04:00", "Las Vegas Qualifying"),
+    ("2026-11-22T04:00", "Las Vegas Grand Prix"),
+    ("2026-11-28T18:00", "Qatar Qualifying"),
+    ("2026-11-29T16:00", "Qatar Grand Prix"),
+    ("2026-12-05T14:00", "Abu Dhabi Qualifying"),
+    ("2026-12-06T13:00", "Abu Dhabi Grand Prix"),
 ]
 
 
@@ -372,8 +379,10 @@ def run(input):
     for ev in fetch_ics_events(ics_url, window_start, window_end):
         items_by_date.setdefault(ev["date"], []).append(ev["name"])
 
-    for f1_date, f1_label in F1_2026_EVENTS:
-        items_by_date.setdefault(f1_date, []).append(f1_label)
+    for f1_utc, f1_name in F1_2026_SESSIONS_UTC:
+        f1_dt = utc_to_pacific(datetime.fromisoformat(f1_utc).replace(tzinfo=timezone.utc))
+        label = format_time_range((f1_dt.hour, f1_dt.minute), None) + " " + f1_name
+        items_by_date.setdefault(f1_dt.date().isoformat(), []).append(label)
 
     weeks = build_weeks(today.year, today.month, items_by_date)
 
